@@ -1,0 +1,21 @@
+{
+  "key.categories.lidarblind": "Lidar Blind",
+  "key.lidarblind.scan": "Сканировать (удерживать)",
+  "key.lidarblind.burst": "Импульс на 360°",
+  "key.lidarblind.toggle": "Вкл/выкл темноту",
+  "key.lidarblind.clear": "Забыть всё отсканированное",
+  "hud.lidarblind.line": "Лидар | смотрю на %s | точек: %s | %s",
+  "hud.lidarblind.mode.dark": "мир скрыт",
+  "hud.lidarblind.mode.normal": "мир виден",
+  "hud.lidarblind.dir.north": "С",
+  "hud.lidarblind.dir.south": "Ю",
+  "hud.lidarblind.dir.east": "В",
+  "hud.lidarblind.dir.west": "З",
+  "hud.lidarblind.dir.up": "вверх",
+  "hud.lidarblind.dir.down": "вниз",
+  "hud.lidarblind.legend.player": "игрок",
+  "hud.lidarblind.legend.hostile": "враг",
+  "hud.lidarblind.legend.creature": "существо",
+  "hud.lidarblind.legend.ore": "руда",
+  "hud.lidarblind.legend.item": "предмет"
+}

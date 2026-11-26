@@ -1,0 +1,21 @@
+{
+  "key.categories.lidarblind": "Lidar Blind",
+  "key.lidarblind.scan": "Scan (hold)",
+  "key.lidarblind.burst": "360° pulse",
+  "key.lidarblind.toggle": "Toggle darkness",
+  "key.lidarblind.clear": "Forget scan memory",
+  "hud.lidarblind.line": "Lidar | facing %s | points: %s | %s",
+  "hud.lidarblind.mode.dark": "world hidden",
+  "hud.lidarblind.mode.normal": "world visible",
+  "hud.lidarblind.dir.north": "N",
+  "hud.lidarblind.dir.south": "S",
+  "hud.lidarblind.dir.east": "E",
+  "hud.lidarblind.dir.west": "W",
+  "hud.lidarblind.dir.up": "up",
+  "hud.lidarblind.dir.down": "down",
+  "hud.lidarblind.legend.player": "player",
+  "hud.lidarblind.legend.hostile": "hostile",
+  "hud.lidarblind.legend.creature": "creature",
+  "hud.lidarblind.legend.ore": "ore",
+  "hud.lidarblind.legend.item": "item"
+}
