@@ -4,8 +4,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -35,6 +37,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.event.TickEvent;
@@ -79,6 +82,7 @@ public final class LidarClient {
     private static int burstLeft;
     private static long tick;
     private static int lastDrawn;
+    private static double worldFov = 70.0;
 
     // Результат styleBlock / styleEntity
     private static int outRgb;
@@ -350,7 +354,23 @@ public final class LidarClient {
         Vector3f look = cam.getLookVector();
         Vector3f left = cam.getLeftVector();
         Vector3f up = cam.getUpVector();
-        Matrix4f m = e.getPoseStack().last().pose();
+        Minecraft mc = Minecraft.getInstance();
+
+        // Собственные матрицы вида и проекции, не зависят от состояния отрисовки ванилы
+        Matrix4f m = new Matrix4f()
+                .rotateX((float) Math.toRadians(cam.getXRot()))
+                .rotateY((float) Math.toRadians(cam.getYRot() + 180.0f));
+        float aspect = (float) mc.getWindow().getWidth() / (float) mc.getWindow().getHeight();
+        Matrix4f proj = new Matrix4f().perspective((float) Math.toRadians(worldFov), aspect,
+                0.05f, mc.gameRenderer.getDepthFar());
+        Matrix4f savedProj = new Matrix4f(RenderSystem.getProjectionMatrix());
+        VertexSorting savedSort = RenderSystem.getVertexSorting();
+        RenderSystem.setProjectionMatrix(proj, VertexSorting.DISTANCE_TO_ORIGIN);
+        PoseStack mv = RenderSystem.getModelViewStack();
+        mv.pushPose();
+        mv.setIdentity();
+        RenderSystem.applyModelViewMatrix();
+
         double now = tick + e.getPartialTick();
         double baseSize = LidarConfig.POINT_SIZE.get();
 
@@ -402,10 +422,21 @@ public final class LidarClient {
         BufferUploader.drawWithShader(bb.end());
         lastDrawn = drawn;
 
+        mv.popPose();
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setProjectionMatrix(savedProj, savedSort);
+
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
+    }
+
+    @SubscribeEvent
+    public static void onComputeFov(ViewportEvent.ComputeFov e) {
+        if (e.usedConfiguredFov()) {
+            worldFov = e.getFOV();
+        }
     }
 
     @SubscribeEvent
