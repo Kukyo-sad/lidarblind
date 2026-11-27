@@ -48,7 +48,17 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.sound.PlaySoundEvent;
+
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -64,7 +74,48 @@ public final class LidarClient {
     private static final byte K_ITEM = 5;
     private static final byte K_WATER = 6;
     private static final byte K_LAVA = 7;
-    private static final float[] SIZE_MUL = {1.0f, 2.0f, 2.8f, 2.8f, 2.4f, 1.6f, 1.0f, 1.2f};
+    private static final byte K_SOUND = 8;
+    private static final byte K_SOUND_BIG = 9;
+    private static final byte K_SOUND_SOFT = 10;
+    private static final float[] SIZE_MUL = {1.0f, 2.0f, 2.8f, 2.8f, 2.4f, 1.6f, 1.0f, 1.2f, 2.2f, 3.6f, 1.4f};
+
+    private static final class Pulse {
+        final double x, y, z;
+        final int rgb;
+        final float loud;
+        long start = -1;
+
+        Pulse(double x, double y, double z, int rgb, float loud) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.rgb = rgb;
+            this.loud = loud;
+        }
+    }
+
+    // Очередь эха: точки появляются с задержкой по расстоянию
+    private static final int ECHO_CAP = 40000;
+    private static final double[] ex = new double[ECHO_CAP];
+    private static final double[] ey = new double[ECHO_CAP];
+    private static final double[] ez = new double[ECHO_CAP];
+    private static final int[] ergb = new int[ECHO_CAP];
+    private static final int[] elife = new int[ECHO_CAP];
+    private static final byte[] ekind = new byte[ECHO_CAP];
+    private static final long[] edue = new long[ECHO_CAP];
+    private static int echoCount;
+
+    private static SoundEvent pingEvent;
+    private static boolean wasScanning;
+    private static long lastPing;
+
+    private static final ConcurrentLinkedQueue<Pulse> incoming = new ConcurrentLinkedQueue<>();
+    private static final ArrayList<Pulse> pulses = new ArrayList<>();
+    private static int verifyCursor;
+    private static int touchEntityId = -1;
+    private static long touchEntityUntil;
+    private static BlockPos touchBlock;
+    private static long touchBlockUntil;
 
     // Цвета сущностей
     private static final int C_PLAYER = 0xFF3CC8;    // розовый
@@ -79,6 +130,7 @@ public final class LidarClient {
     private static ClientLevel lastLevel;
     private static boolean initialized;
     private static boolean darkness = true;
+    private static boolean hudOn = true;
     private static int burstLeft;
     private static long tick;
     private static int lastDrawn;
@@ -110,6 +162,7 @@ public final class LidarClient {
         }
         if (!initialized) {
             darkness = LidarConfig.START_DARK.get();
+            hudOn = LidarConfig.SHOW_HUD.get();
             initialized = true;
         }
         if (level != lastLevel) {
@@ -121,21 +174,37 @@ public final class LidarClient {
                 cloud.clear();
             }
             burstLeft = 0;
+            echoCount = 0;
+            pulses.clear();
+            incoming.clear();
+            touchEntityId = -1;
+            touchBlock = null;
         }
         tick++;
+        processEchoes();
 
         while (KeyRegistry.TOGGLE.consumeClick()) {
             darkness = !darkness;
         }
+        while (KeyRegistry.HUD.consumeClick()) {
+            hudOn = !hudOn;
+        }
         while (KeyRegistry.CLEAR.consumeClick()) {
             cloud.clear();
+            echoCount = 0;
         }
         while (KeyRegistry.BURST.consumeClick()) {
             burstLeft = LidarConfig.BURST_RAYS.get();
+            playPing(mc, 0.7f);
         }
 
         boolean canScan = mc.screen == null;
         boolean scanning = canScan && KeyRegistry.SCAN.isDown();
+        if (scanning && (!wasScanning || tick - lastPing >= LidarConfig.PING_INTERVAL.get())) {
+            playPing(mc, 1.6f);
+            lastPing = tick;
+        }
+        wasScanning = scanning;
 
         Vec3 eye = p.getEyePosition();
         double range = LidarConfig.RANGE.get();
@@ -145,6 +214,9 @@ public final class LidarClient {
 
         if (scanning || burstLeft > 0) {
             List<Entity> ents = level.getEntities(p, p.getBoundingBox().inflate(range), LidarClient::scannable);
+
+            // Стираем точки там, где при повторном скане уже ничего нет (сломанные блоки)
+            verify(level, p, eye, burstLeft > 0, range);
 
             if (scanning) {
                 Vec3 look = p.getLookAngle();
@@ -160,7 +232,7 @@ public final class LidarClient {
                     Vec3 dir = look.scale(cosT)
                             .add(right.scale(Math.cos(phi) * sinT))
                             .add(up.scale(Math.sin(phi) * sinT));
-                    cast(level, p, eye, dir, range, ents, blockLife, entLife);
+                    cast(level, p, eye, dir, range, ents, blockLife, entLife, true);
                 }
             }
 
@@ -168,7 +240,7 @@ public final class LidarClient {
                 int n = Math.min(burstLeft, LidarConfig.BURST_PER_TICK.get());
                 burstLeft -= n;
                 for (int i = 0; i < n; i++) {
-                    cast(level, p, eye, randomSphere(rnd), range, ents, blockLife, entLife);
+                    cast(level, p, eye, randomSphere(rnd), range, ents, blockLife, entLife, true);
                 }
             }
         }
@@ -181,6 +253,250 @@ public final class LidarClient {
                 cast(level, p, eye, randomSphere(rnd), pr, near, blockLife, entLife);
             }
         }
+
+        // Слух: звуковые импульсы расходятся точками от источника
+        Pulse np;
+        double hearBase = LidarConfig.HEARING_RANGE.get();
+        while ((np = incoming.poll()) != null) {
+            if (pulses.size() >= 96) {
+                continue;
+            }
+            Vec3 src = new Vec3(np.x, np.y + 0.3, np.z);
+            double hdist = src.distanceTo(eye);
+            // Громкие звуки слышны дальше, тихие ближе
+            if (hdist > hearBase * Mth.clamp(np.loud, 0.5f, 1.6f)) {
+                continue;
+            }
+            // Источник виден, только если между вами нет стен
+            if (LidarConfig.HEARING_LOS.get()) {
+                BlockHitResult hh = level.clip(new ClipContext(eye, src, ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE, p));
+                double lim = Math.max(0.0, hdist - 0.9);
+                if (hh.getType() == HitResult.Type.BLOCK && hh.getLocation().distanceToSqr(eye) < lim * lim) {
+                    continue;
+                }
+            }
+            np.start = tick;
+            pulses.add(np);
+        }
+        int soundLife = LidarConfig.SOUND_LIFE.get();
+        for (int pi = pulses.size() - 1; pi >= 0; pi--) {
+            Pulse pu = pulses.get(pi);
+            int age = (int) (tick - pu.start);
+            int maxAge = 4 + (int) (4.0f * pu.loud);
+            if (age > maxAge) {
+                pulses.remove(pi);
+                continue;
+            }
+            // Громче звук: больше волна, крупнее и ярче точки, больше точек
+            double rad = 0.25 + age * (0.15 + 0.15 * pu.loud);
+            double bright = Math.min(1.0, 0.4 + 0.35 * pu.loud) * (1.0 - 0.6 * age / (double) maxAge);
+            int col = dim(pu.rgb, bright);
+            byte sk = pu.loud >= 1.3f ? K_SOUND_BIG : (pu.loud < 0.55f ? K_SOUND_SOFT : K_SOUND);
+            int cnt = 8 + (int) (8.0f * pu.loud);
+            for (int k = 0; k < cnt; k++) {
+                Vec3 d = randomSphere(rnd);
+                cloud.add(pu.x + d.x * rad, pu.y + d.y * rad, pu.z + d.z * rad, col, soundLife, sk, tick);
+            }
+        }
+
+        // Ощупывание: удерживаешь удар по цели, она проявляется
+        if (mc.screen == null && mc.options.keyAttack.isDown()) {
+            registerTouch(mc);
+        }
+        int touchLife = LidarConfig.TOUCH_LIFE.get();
+        int touchRays = LidarConfig.TOUCH_RAYS.get();
+
+        if (touchEntityId >= 0 && tick < touchEntityUntil) {
+            Entity t = level.getEntity(touchEntityId);
+            if (t != null && t.isAlive()) {
+                AABB box = t.getBoundingBox();
+                List<Entity> only = List.of(t);
+                for (int i = 0; i < touchRays; i++) {
+                    Vec3 target = new Vec3(
+                            Mth.lerp(rnd.nextDouble(), box.minX, box.maxX),
+                            Mth.lerp(rnd.nextDouble(), box.minY, box.maxY),
+                            Mth.lerp(rnd.nextDouble(), box.minZ, box.maxZ));
+                    Vec3 dv = target.subtract(eye);
+                    double len = dv.length();
+                    if (len < 1.0e-3) {
+                        continue;
+                    }
+                    cast(level, p, eye, dv.scale(1.0 / len), len + 1.5, only, blockLife, touchLife);
+                }
+            }
+        } else {
+            touchEntityId = -1;
+        }
+
+        if (touchBlock != null && tick < touchBlockUntil) {
+            if (level.getBlockState(touchBlock).isAir()) {
+                touchBlock = null;
+            } else {
+                for (int i = 0; i < touchRays / 2; i++) {
+                    Vec3 target = new Vec3(
+                            touchBlock.getX() + rnd.nextDouble(),
+                            touchBlock.getY() + rnd.nextDouble(),
+                            touchBlock.getZ() + rnd.nextDouble());
+                    Vec3 dv = target.subtract(eye);
+                    double len = dv.length();
+                    if (len < 1.0e-3) {
+                        continue;
+                    }
+                    cast(level, p, eye, dv.scale(1.0 / len), len + 1.5, null, blockLife, entLife);
+                }
+            }
+        } else {
+            touchBlock = null;
+        }
+    }
+
+    private static void registerTouch(Minecraft mc) {
+        HitResult hr = mc.hitResult;
+        if (hr == null) {
+            return;
+        }
+        if (hr.getType() == HitResult.Type.ENTITY && hr instanceof EntityHitResult ehr) {
+            touchEntityId = ehr.getEntity().getId();
+            touchEntityUntil = tick + 30;
+        } else if (hr.getType() == HitResult.Type.BLOCK && hr instanceof BlockHitResult bhr) {
+            touchBlock = bhr.getBlockPos();
+            touchBlockUntil = tick + 30;
+        }
+    }
+
+    @SubscribeEvent
+    public static void onInteraction(InputEvent.InteractionKeyMappingTriggered e) {
+        if (e.isAttack()) {
+            registerTouch(Minecraft.getInstance());
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Слух
+    // ------------------------------------------------------------------
+
+    @SubscribeEvent
+    public static void onSound(PlaySoundEvent e) {
+        if (!LidarConfig.HEARING.get()) {
+            return;
+        }
+        SoundInstance s = e.getSound();
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        if (s == null || p == null || mc.level == null || s.isRelative()) {
+            return;
+        }
+        double dx = s.getX() - p.getX();
+        double dy = s.getY() - p.getEyeY();
+        double dz = s.getZ() - p.getZ();
+        double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d > LidarConfig.HEARING_RANGE.get() * 1.6) {
+            return;
+        }
+        if (d < 1.6 && !LidarConfig.OWN_SOUNDS.get()) {
+            return;
+        }
+        String path = s.getLocation().getPath();
+        if (path.startsWith("ui.") || path.startsWith("music") || path.startsWith("weather")
+                || path.startsWith("ambient")) {
+            return;
+        }
+        if (incoming.size() < 64) {
+            float loud = Mth.clamp((float) Math.sqrt(Math.max(0.0f, s.getVolume())), 0.3f, 2.0f);
+            incoming.add(new Pulse(s.getX(), s.getY(), s.getZ(), soundColor(path), loud));
+        }
+    }
+
+    private static int soundColor(String path) {
+        if (path.contains("step") || path.contains("swim") || path.contains("splash")) return 0x60C8FF;
+        if (path.contains("explode")) return 0xFFFF60;
+        if (path.contains("door") || path.contains("chest") || path.contains("gate")
+                || path.contains("barrel") || path.contains("lever") || path.contains("button")) return 0xFFE070;
+        if (path.contains("break") || path.contains("place") || path.contains("hit") || path.contains("dig")) {
+            return 0xFFA030;
+        }
+        if (path.contains("hurt") || path.contains("death") || path.contains("attack")
+                || path.contains("angry")) return 0xFF4848;
+        if (path.startsWith("entity.")) return 0xA0FF70;
+        return 0xE0E0FF;
+    }
+
+    // ------------------------------------------------------------------
+    // Стирание устаревших точек
+    // ------------------------------------------------------------------
+
+    private static void verify(ClientLevel level, LocalPlayer p, Vec3 eye, boolean around, double range) {
+        PointCloud c = cloud;
+        if (c == null || c.size == 0) {
+            return;
+        }
+        Vec3 look = p.getLookAngle();
+        double cosMax = Math.cos(Math.toRadians(LidarConfig.CONE_DEGREES.get()));
+        int budget = LidarConfig.VERIFY_PER_TICK.get();
+        double r2 = range * range;
+        int checked = 0;
+        int limit = Math.min(c.size, 20000);
+        for (int n = 0; n < limit && checked < budget; n++) {
+            verifyCursor = (verifyCursor + 1) % c.size;
+            int i = verifyCursor;
+            if (c.life[i] <= 0 || tick - c.born[i] >= c.life[i]) {
+                continue;
+            }
+            byte k = c.kind[i];
+            if (k != K_BLOCK && k != K_ORE && k != K_WATER && k != K_LAVA) {
+                continue;
+            }
+            double dx = c.x[i] - eye.x;
+            double dy = c.y[i] - eye.y;
+            double dz = c.z[i] - eye.z;
+            double d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > r2 || d2 < 0.0004) {
+                continue;
+            }
+            if (!around) {
+                double d = Math.sqrt(d2);
+                if ((dx * look.x + dy * look.y + dz * look.z) / d < cosMax) {
+                    continue;
+                }
+            }
+            checked++;
+            if (stillThere(level, c.x[i], c.y[i], c.z[i], k)) {
+                continue;
+            }
+            // Если между тобой и точкой стена, луч до неё не дошёл и ты не можешь знать, что там изменилось
+            Vec3 pt = new Vec3(c.x[i], c.y[i], c.z[i]);
+            BlockHitResult h = level.clip(new ClipContext(eye, pt, ClipContext.Block.OUTLINE,
+                    ClipContext.Fluid.NONE, p));
+            if (h.getType() == HitResult.Type.BLOCK && h.getLocation().distanceToSqr(eye) < d2 - 0.25) {
+                continue;
+            }
+            c.life[i] = 0;
+        }
+    }
+
+    private static boolean stillThere(ClientLevel level, double x, double y, double z, byte kind) {
+        BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
+        double e = 0.03;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                for (int sz = -1; sz <= 1; sz += 2) {
+                    mp.set(Mth.floor(x + sx * e), Mth.floor(y + sy * e), Mth.floor(z + sz * e));
+                    if (!level.hasChunkAt(mp)) {
+                        return true;
+                    }
+                    BlockState st = level.getBlockState(mp);
+                    if (kind == K_WATER || kind == K_LAVA) {
+                        if (!st.getFluidState().isEmpty()) {
+                            return true;
+                        }
+                    } else if (!st.isAir()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean scannable(Entity e) {
@@ -196,6 +512,57 @@ public final class LidarClient {
 
     private static void cast(ClientLevel level, LocalPlayer p, Vec3 from, Vec3 dir, double range,
                              List<Entity> ents, int blockLife, int entLife) {
+        cast(level, p, from, dir, range, ents, blockLife, entLife, false);
+    }
+
+    private static void emit(double x, double y, double z, int rgb, int life, byte kind,
+                             double dist, boolean echo) {
+        if (echo && LidarConfig.ECHO.get() && dist > 2.0 && echoCount < ECHO_CAP) {
+            int i = echoCount++;
+            ex[i] = x;
+            ey[i] = y;
+            ez[i] = z;
+            ergb[i] = rgb;
+            elife[i] = life;
+            ekind[i] = kind;
+            edue[i] = tick + Math.max(1L, (long) Math.ceil(dist / LidarConfig.ECHO_SPEED.get()));
+        } else {
+            cloud.add(x, y, z, rgb, life, kind, tick);
+        }
+    }
+
+    private static void processEchoes() {
+        if (cloud == null) {
+            return;
+        }
+        for (int i = 0; i < echoCount; i++) {
+            if (edue[i] <= tick) {
+                cloud.add(ex[i], ey[i], ez[i], ergb[i], elife[i], ekind[i], tick);
+                int l = --echoCount;
+                ex[i] = ex[l];
+                ey[i] = ey[l];
+                ez[i] = ez[l];
+                ergb[i] = ergb[l];
+                elife[i] = elife[l];
+                ekind[i] = ekind[l];
+                edue[i] = edue[l];
+                i--;
+            }
+        }
+    }
+
+    private static void playPing(Minecraft mc, float pitch) {
+        if (!LidarConfig.PING_SOUND.get()) {
+            return;
+        }
+        if (pingEvent == null) {
+            pingEvent = SoundEvent.createVariableRangeEvent(new ResourceLocation("minecraft", "block.note_block.hat"));
+        }
+        mc.getSoundManager().play(SimpleSoundInstance.forUI(pingEvent, pitch, 0.6f));
+    }
+
+    private static void cast(ClientLevel level, LocalPlayer p, Vec3 from, Vec3 dir, double range,
+                             List<Entity> ents, int blockLife, int entLife, boolean echo) {
         Vec3 to = from.add(dir.scale(range));
         BlockHitResult bh = level.clip(new ClipContext(from, to, ClipContext.Block.OUTLINE,
                 ClipContext.Fluid.ANY, p));
@@ -223,13 +590,13 @@ public final class LidarClient {
             styleEntity(hitEntity);
             double dist = Math.sqrt(best);
             int rgb = dim(outRgb, 1.0 - 0.25 * (dist / range));
-            cloud.add(hitPos.x, hitPos.y, hitPos.z, rgb, entLife, outKind, tick);
+            emit(hitPos.x, hitPos.y, hitPos.z, rgb, entLife, outKind, dist, echo);
         } else if (blockHit) {
             Vec3 loc = bh.getLocation();
             double dist = Math.sqrt(best);
             styleBlock(level, bh.getBlockPos(), level.getBlockState(bh.getBlockPos()), bh.getDirection(), dist, range);
             int life = outKind == K_ORE ? blockLife * 2 : blockLife;
-            cloud.add(loc.x, loc.y, loc.z, outRgb, life, outKind, tick);
+            emit(loc.x, loc.y, loc.z, outRgb, life, outKind, dist, echo);
         }
     }
 
@@ -452,7 +819,7 @@ public final class LidarClient {
 
     @SubscribeEvent
     public static void onOverlay(RenderGuiOverlayEvent.Post e) {
-        if (!LidarConfig.SHOW_HUD.get()) {
+        if (!hudOn) {
             return;
         }
         if (!e.getOverlay().id().equals(VanillaGuiOverlay.CROSSHAIR.id())) {

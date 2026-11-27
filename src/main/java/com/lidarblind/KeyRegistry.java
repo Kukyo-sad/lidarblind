@@ -19,6 +19,8 @@ public final class KeyRegistry {
             new KeyMapping("key.lidarblind.toggle", InputConstants.KEY_Z, CATEGORY);
     public static final KeyMapping CLEAR =
             new KeyMapping("key.lidarblind.clear", InputConstants.KEY_X, CATEGORY);
+    public static final KeyMapping HUD =
+            new KeyMapping("key.lidarblind.hud", InputConstants.KEY_H, CATEGORY);
 
     @SubscribeEvent
     public static void register(RegisterKeyMappingsEvent event) {
@@ -26,6 +28,7 @@ public final class KeyRegistry {
         event.register(BURST);
         event.register(TOGGLE);
         event.register(CLEAR);
+        event.register(HUD);
     }
 
     private KeyRegistry() {
