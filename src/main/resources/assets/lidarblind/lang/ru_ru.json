@@ -4,6 +4,7 @@
   "key.lidarblind.burst": "Импульс на 360°",
   "key.lidarblind.toggle": "Вкл/выкл темноту",
   "key.lidarblind.clear": "Забыть всё отсканированное",
+  "key.lidarblind.hud": "Показать/скрыть подсказки",
   "hud.lidarblind.line": "Лидар | смотрю на %s | точек: %s | %s",
   "hud.lidarblind.mode.dark": "мир скрыт",
   "hud.lidarblind.mode.normal": "мир виден",

@@ -4,6 +4,7 @@
   "key.lidarblind.burst": "360° pulse",
   "key.lidarblind.toggle": "Toggle darkness",
   "key.lidarblind.clear": "Forget scan memory",
+  "key.lidarblind.hud": "Show/hide hints",
   "hud.lidarblind.line": "Lidar | facing %s | points: %s | %s",
   "hud.lidarblind.mode.dark": "world hidden",
   "hud.lidarblind.mode.normal": "world visible",
