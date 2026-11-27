@@ -22,6 +22,18 @@ public final class LidarConfig {
     public static final ForgeConfigSpec.BooleanValue SHOW_HUD;
     public static final ForgeConfigSpec.BooleanValue START_DARK;
     public static final ForgeConfigSpec.BooleanValue SHOW_HAND;
+    public static final ForgeConfigSpec.BooleanValue HEARING;
+    public static final ForgeConfigSpec.DoubleValue HEARING_RANGE;
+    public static final ForgeConfigSpec.IntValue SOUND_LIFE;
+    public static final ForgeConfigSpec.BooleanValue HEARING_LOS;
+    public static final ForgeConfigSpec.BooleanValue PING_SOUND;
+    public static final ForgeConfigSpec.IntValue PING_INTERVAL;
+    public static final ForgeConfigSpec.BooleanValue ECHO;
+    public static final ForgeConfigSpec.DoubleValue ECHO_SPEED;
+    public static final ForgeConfigSpec.BooleanValue OWN_SOUNDS;
+    public static final ForgeConfigSpec.IntValue VERIFY_PER_TICK;
+    public static final ForgeConfigSpec.IntValue TOUCH_LIFE;
+    public static final ForgeConfigSpec.IntValue TOUCH_RAYS;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -44,6 +56,39 @@ public final class LidarConfig {
                 .defineInRange("passiveRadius", 3.0, 0.0, 8.0);
         PASSIVE_RAYS = b.comment("Сколько лучей ближнего ощупывания за тик. 0 = выключено")
                 .defineInRange("passiveRaysPerTick", 12, 0, 100);
+        b.pop();
+
+        b.push("hearing");
+        HEARING = b.comment("Слух: звуки поблизости обозначаются точками (видно сквозь стены)")
+                .define("enabled", true);
+        HEARING_RANGE = b.comment("Дальность слуха в блоках")
+                .defineInRange("range", 30.0, 5.0, 64.0);
+        SOUND_LIFE = b.comment("Сколько тиков живут точки звука (20 тиков = 1 секунда)")
+                .defineInRange("soundLifeTicks", 50, 10, 200);
+        HEARING_LOS = b.comment("Слышать (видеть) источник звука только при прямой видимости, без стен между вами")
+                .define("needLineOfSight", true);
+        OWN_SOUNDS = b.comment("Показывать звуки вплотную к тебе (свои шаги и т.п.)")
+                .define("ownSounds", false);
+        b.pop();
+
+        b.push("echo");
+        PING_SOUND = b.comment("Короткий звуковой щелчок при сканировании")
+                .define("pingSound", true);
+        PING_INTERVAL = b.comment("Как часто щёлкать, пока держишь сканирование (в тиках, 20 = 1 секунда)")
+                .defineInRange("pingIntervalTicks", 14, 4, 100);
+        ECHO = b.comment("Эхо: дальние точки появляются с задержкой, пропорциональной расстоянию")
+                .define("enabled", true);
+        ECHO_SPEED = b.comment("Скорость эха в блоках за тик. Меньше = заметнее задержка")
+                .defineInRange("speedBlocksPerTick", 3.0, 0.5, 30.0);
+        b.pop();
+
+        b.push("touch2");
+        TOUCH_LIFE =b.comment("Сколько тиков видна цель, в которую ты ударил (20 = 1 секунда)")
+                .defineInRange("touchLifeTicks", 40, 10, 200);
+        TOUCH_RAYS = b.comment("Сколько лучей за тик уходит на ощупывание цели удара")
+                .defineInRange("touchRaysPerTick", 120, 20, 600);
+        VERIFY_PER_TICK = b.comment("Сколько старых точек за тик перепроверять при сканировании (стирание того, чего уже нет)")
+                .defineInRange("verifyPerTick", 200, 20, 2000);
         b.pop();
 
         b.push("display");
