@@ -403,9 +403,19 @@ public final class LidarClient {
             return;
         }
         if (incoming.size() < 64) {
-            float loud = Mth.clamp((float) Math.sqrt(Math.max(0.0f, s.getVolume())), 0.3f, 2.0f);
-            incoming.add(new Pulse(s.getX(), s.getY(), s.getZ(), soundColor(path), loud));
+            incoming.add(new Pulse(s.getX(), s.getY(), s.getZ(), soundColor(path), soundLoudness(path)));
         }
+    }
+
+    // Громкость по названию звука (getVolume() в момент события ещё не готов и роняет игру)
+    private static float soundLoudness(String path) {
+        if (path.contains("explode") || path.contains("thunder") || path.contains("lightning")) return 2.0f;
+        if (path.contains("step") || path.contains("swim")) return 0.4f;
+        if (path.contains("death") || path.contains("hurt") || path.contains("roar")
+                || path.contains("scream")) return 1.3f;
+        if (path.contains("splash")) return 0.8f;
+        if (path.contains("door") || path.contains("chest") || path.contains("gate")) return 0.9f;
+        return 1.0f;
     }
 
     private static int soundColor(String path) {
