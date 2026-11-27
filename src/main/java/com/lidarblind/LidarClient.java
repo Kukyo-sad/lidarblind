@@ -77,7 +77,7 @@ public final class LidarClient {
     private static final byte K_SOUND = 8;
     private static final byte K_SOUND_BIG = 9;
     private static final byte K_SOUND_SOFT = 10;
-    private static final float[] SIZE_MUL = {1.0f, 2.0f, 2.8f, 2.8f, 2.4f, 1.6f, 1.0f, 1.2f, 2.2f, 3.6f, 1.4f};
+    private static final float[] SIZE_MUL = {1.0f, 2.0f, 2.8f, 2.8f, 2.4f, 1.6f, 1.0f, 1.2f, 1.3f, 1.9f, 0.9f};
 
     private static final class Pulse {
         final double x, y, z;
@@ -283,17 +283,18 @@ public final class LidarClient {
         for (int pi = pulses.size() - 1; pi >= 0; pi--) {
             Pulse pu = pulses.get(pi);
             int age = (int) (tick - pu.start);
-            int maxAge = 4 + (int) (4.0f * pu.loud);
+            int maxAge = 2 + (int) (2.0f * pu.loud);
             if (age > maxAge) {
                 pulses.remove(pi);
                 continue;
             }
-            // Громче звук: больше волна, крупнее и ярче точки, больше точек
-            double rad = 0.25 + age * (0.15 + 0.15 * pu.loud);
-            double bright = Math.min(1.0, 0.4 + 0.35 * pu.loud) * (1.0 - 0.6 * age / (double) maxAge);
+            // Громче звук: чуть больше волна и точек. Всё скромное, масштаб настраивается soundScale
+            double sc = LidarConfig.SOUND_SCALE.get();
+            double rad = (0.12 + age * (0.06 + 0.06 * pu.loud)) * sc;
+            double bright = Math.min(1.0, 0.35 + 0.3 * pu.loud) * (1.0 - 0.5 * age / (double) maxAge);
             int col = dim(pu.rgb, bright);
             byte sk = pu.loud >= 1.3f ? K_SOUND_BIG : (pu.loud < 0.55f ? K_SOUND_SOFT : K_SOUND);
-            int cnt = 8 + (int) (8.0f * pu.loud);
+            int cnt = 2 + (int) (3.0f * pu.loud * sc);
             for (int k = 0; k < cnt; k++) {
                 Vec3 d = randomSphere(rnd);
                 cloud.add(pu.x + d.x * rad, pu.y + d.y * rad, pu.z + d.z * rad, col, soundLife, sk, tick);

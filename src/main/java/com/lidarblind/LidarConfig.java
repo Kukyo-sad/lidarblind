@@ -25,6 +25,7 @@ public final class LidarConfig {
     public static final ForgeConfigSpec.BooleanValue HEARING;
     public static final ForgeConfigSpec.DoubleValue HEARING_RANGE;
     public static final ForgeConfigSpec.IntValue SOUND_LIFE;
+    public static final ForgeConfigSpec.DoubleValue SOUND_SCALE;
     public static final ForgeConfigSpec.BooleanValue HEARING_LOS;
     public static final ForgeConfigSpec.BooleanValue PING_SOUND;
     public static final ForgeConfigSpec.IntValue PING_INTERVAL;
@@ -64,7 +65,9 @@ public final class LidarConfig {
         HEARING_RANGE = b.comment("Дальность слуха в блоках")
                 .defineInRange("range", 30.0, 5.0, 64.0);
         SOUND_LIFE = b.comment("Сколько тиков живут точки звука (20 тиков = 1 секунда)")
-                .defineInRange("soundLifeTicks", 50, 10, 200);
+                .defineInRange("soundLifeTicks", 25, 10, 200);
+        SOUND_SCALE = b.comment("Размер и густота эффекта звука. 1.0 = по умолчанию, меньше = незаметнее, больше = ярче")
+                .defineInRange("soundScale", 1.0, 0.2, 3.0);
         HEARING_LOS = b.comment("Слышать (видеть) источник звука только при прямой видимости, без стен между вами")
                 .define("needLineOfSight", true);
         OWN_SOUNDS = b.comment("Показывать звуки вплотную к тебе (свои шаги и т.п.)")
