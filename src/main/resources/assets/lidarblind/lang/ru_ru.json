@@ -1,5 +1,5 @@
 {
-  "key.categories.lidarblind": "Lidar Blind",
+  "key.category.lidarblind.main": "Lidar Blind",
   "key.lidarblind.scan": "Сканировать (удерживать)",
   "key.lidarblind.burst": "Импульс на 360°",
   "key.lidarblind.toggle": "Вкл/выкл темноту",

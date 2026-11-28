@@ -1,7 +1,7 @@
 {
-  "key.categories.lidarblind": "Lidar Blind",
+  "key.category.lidarblind.main": "Lidar Blind",
   "key.lidarblind.scan": "Scan (hold)",
-  "key.lidarblind.burst": "360° pulse",
+  "key.lidarblind.burst": "360 degree pulse",
   "key.lidarblind.toggle": "Toggle darkness",
   "key.lidarblind.clear": "Forget scan memory",
   "key.lidarblind.hud": "Show/hide hints",

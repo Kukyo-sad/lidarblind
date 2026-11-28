@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "lidarblind",
+  "version": "${version}",
+  "name": "Lidar Blind",
+  "description": "Client-side lidar for playing a blind character. The world is hidden, only scanned points are visible. Nothing is needed on the server.",
+  "authors": [],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.lidarblind.LidarBlindClient"]
+  },
+  "mixins": [
+    { "config": "lidarblind.mixins.json", "environment": "client" }
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "minecraft": "~26.1",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

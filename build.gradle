@@ -1,49 +1,49 @@
 plugins {
-    id 'eclipse'
-    id 'idea'
-    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'maven-publish'
 }
 
-version = mod_version
-group = mod_group_id
+version = project.mod_version
+group = project.maven_group
 
 base {
-    archivesName = mod_id
+    archivesName = project.archives_base_name
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
 
-minecraft {
-    mappings channel: 'official', version: minecraft_version
-
-    copyIdeResources = true
-
-    runs {
-        configureEach {
-            workingDirectory project.file('run')
-            property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'debug'
+// Старые файлы версии для Forge 1.20.1 могут остаться в репозитории, в сборку они не попадают
+sourceSets {
+    main {
+        java {
+            exclude 'com/lidarblind/LidarBlind.java'
+            exclude 'com/lidarblind/KeyRegistry.java'
         }
-        client {
-            property 'forge.enabledGameTestNamespaces', mod_id
+        resources {
+            exclude 'META-INF/mods.toml'
+            exclude 'pack.mcmeta'
         }
     }
 }
 
-dependencies {
-    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
-}
-
-tasks.named('jar', Jar).configure {
-    manifest.attributes([
-        'Specification-Title'   : mod_id,
-        'Specification-Version' : '1',
-        'Implementation-Title'  : project.name,
-        'Implementation-Version': project.jar.archiveVersion
-    ])
-    finalizedBy 'reobfJar'
+processResources {
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") {
+        expand "version": inputs.properties.version
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
+    it.options.release = 25
+    it.options.encoding = "UTF-8"
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
 }
