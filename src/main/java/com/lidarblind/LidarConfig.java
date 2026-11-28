@@ -17,9 +17,9 @@ public final class LidarConfig {
     // scan
     public static double range = 40.0;
     public static double coneDegrees = 35.0;
-    public static int raysPerTick = 220;
+    public static int raysPerTick = 160;
     public static int burstRays = 4000;
-    public static int burstPerTick = 800;
+    public static int burstPerTick = 500;
     // touch (ближнее ощупывание и ощупывание ударом)
     public static double passiveRadius = 3.0;
     public static int passiveRays = 12;
@@ -42,7 +42,7 @@ public final class LidarConfig {
     public static int pointLifetimeSeconds = 45;
     public static int entityLifetimeTicks = 25;
     public static int maxPoints = 80000;
-    public static int maxDrawnPoints = 9000;
+    public static int maxDrawnPoints = 5000;
     public static boolean showHud = true;
     public static boolean startDark = true;
 

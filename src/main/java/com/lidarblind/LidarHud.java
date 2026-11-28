@@ -13,10 +13,17 @@ import net.minecraft.world.phys.Vec3;
  * Рисует чёрный экран, точки лидара и подсказки как элемент интерфейса.
  * Точки проецируются на экран вручную, поэтому это не зависит от внутреннего
  * устройства отрисовки мира.
+ *
+ * Оптимизации: на один пиксель экрана рисуется не больше одной точки, а важные точки
+ * (существа, руды, звуки) рисуются раньше обычных блоков, чтобы не пропасть при лимите.
  */
 public final class LidarHud {
     private static long frame;
     private static boolean errorLogged;
+
+    // Занятость пикселей экрана в текущем кадре (метка кадра вместо очистки массива)
+    private static int[] stamp = new int[0];
+    private static int stampId;
 
     private LidarHud() {
     }
@@ -50,57 +57,90 @@ public final class LidarHud {
         Vec3 eye = p.getEyePosition(pt);
         Vec3 look = p.getViewVector(pt);
         double yaw = Math.toRadians(p.getViewYRot(pt));
-        Vec3 right = new Vec3(-Math.cos(yaw), 0.0, -Math.sin(yaw));
-        Vec3 up = right.cross(look);
+        double rx = -Math.cos(yaw);
+        double rz = -Math.sin(yaw);
+        // up = right x look
+        double ux = 0.0 * look.z - rz * look.y;
+        double uy = rz * look.x - rx * look.z;
+        double uz = rx * look.y - 0.0 * look.x;
 
         double fov = Math.toRadians(mc.options.fov().get());
         double tanH = Math.tan(fov / 2.0);
         double aspect = (double) w / (double) h;
+        double invX = 1.0 / (tanH * aspect);
+        double invY = 1.0 / tanH;
         double now = LidarClient.tick + pt;
         int cap = LidarConfig.maxDrawnPoints;
+
+        int cells = w * h;
+        if (stamp.length != cells) {
+            stamp = new int[cells];
+            stampId = 0;
+        }
+        stampId++;
+        final int id = stampId;
+        final int[] st = stamp;
 
         int drawn = 0;
         int size = c.size;
         frame++;
         int start = size > 0 ? (int) ((frame * 7919L) % size) : 0;
-        for (int n = 0; n < size && drawn < cap; n++) {
-            int i = start + n;
-            if (i >= size) {
-                i -= size;
+        // Проход 0: существа, руды, звуки, вода. Проход 1: обычные блоки.
+        for (int pass = 0; pass < 2 && drawn < cap; pass++) {
+            boolean blocks = pass == 1;
+            for (int n = 0; n < size && drawn < cap; n++) {
+                int i = start + n;
+                if (i >= size) {
+                    i -= size;
+                }
+                if ((c.kind[i] == LidarClient.K_BLOCK) != blocks) {
+                    continue;
+                }
+                double age = now - c.born[i];
+                int life = c.life[i];
+                if (age >= life) {
+                    continue;
+                }
+                double dx = c.x[i] - eye.x;
+                double dy = c.y[i] - eye.y;
+                double dz = c.z[i] - eye.z;
+                double f = dx * look.x + dy * look.y + dz * look.z;
+                if (f < 0.1) {
+                    continue;
+                }
+                double ndcX = (dx * rx + dz * rz) / f * invX;
+                if (ndcX < -1.0 || ndcX > 1.0) {
+                    continue;
+                }
+                double ndcY = (dx * ux + dy * uy + dz * uz) / f * invY;
+                if (ndcY < -1.0 || ndcY > 1.0) {
+                    continue;
+                }
+                int sx = (int) ((ndcX * 0.5 + 0.5) * w);
+                int sy = (int) ((0.5 - ndcY * 0.5) * h);
+                if (sx < 0 || sx >= w || sy < 0 || sy >= h) {
+                    continue;
+                }
+                int idx = sy * w + sx;
+                if (st[idx] == id) {
+                    continue; // в этот пиксель уже поставлена точка
+                }
+                double alpha = Math.min(1.0, (1.0 - age / life) * 2.0);
+                int a = (int) (alpha * 255.0);
+                if (a < 10) {
+                    continue;
+                }
+                st[idx] = id;
+                double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                int s = (int) Math.round(LidarClient.SIZE_MUL[c.kind[i]] * (1.6 - Math.min(1.0, dist / 30.0)));
+                if (s < 1) {
+                    s = 1;
+                } else if (s > 5) {
+                    s = 5;
+                }
+                g.fill(sx, sy, sx + s, sy + s, (a << 24) | (c.rgb[i] & 0xFFFFFF));
+                drawn++;
             }
-            double age = now - c.born[i];
-            int life = c.life[i];
-            if (age >= life) {
-                continue;
-            }
-            double dx = c.x[i] - eye.x;
-            double dy = c.y[i] - eye.y;
-            double dz = c.z[i] - eye.z;
-            double f = dx * look.x + dy * look.y + dz * look.z;
-            if (f < 0.1) {
-                continue;
-            }
-            double ndcX = (dx * right.x + dy * right.y + dz * right.z) / (f * tanH * aspect);
-            double ndcY = (dx * up.x + dy * up.y + dz * up.z) / (f * tanH);
-            if (ndcX < -1.05 || ndcX > 1.05 || ndcY < -1.05 || ndcY > 1.05) {
-                continue;
-            }
-            double alpha = Math.min(1.0, (1.0 - age / life) * 2.0);
-            int a = (int) (alpha * 255.0);
-            if (a < 10) {
-                continue;
-            }
-            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            int s = (int) Math.round(LidarClient.SIZE_MUL[c.kind[i]] * (1.6 - Math.min(1.0, dist / 30.0)));
-            if (s < 1) {
-                s = 1;
-            } else if (s > 5) {
-                s = 5;
-            }
-            int sx = (int) ((ndcX * 0.5 + 0.5) * w);
-            int sy = (int) ((0.5 - ndcY * 0.5) * h);
-            g.fill(sx, sy, sx + s, sy + s, (a << 24) | (c.rgb[i] & 0xFFFFFF));
-            drawn++;
         }
         LidarClient.lastDrawn = drawn;
 
